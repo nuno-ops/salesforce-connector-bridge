@@ -1,3 +1,4 @@
+import { AI_LICENSE_TERMS } from "@/lib/savings/ai-licenses";
 import { SF_API_VERSION, SalesforceAuthError, type SalesforceClient } from "./client";
 import type {
   OrgSnapshot,
@@ -64,6 +65,10 @@ export const QUERIES = {
   userLicenses: "SELECT Id, Name, TotalLicenses, UsedLicenses FROM UserLicense",
   packageLicenses: "SELECT Id, NamespacePrefix, Status, AllowedLicenses, UsedLicenses FROM PackageLicense",
   permissionSetLicenses: "SELECT Id, MasterLabel, TotalLicenses, UsedLicenses FROM PermissionSetLicense",
+  // Only AI licences (Agentforce, Einstein, Data Cloud): who holds them, to price ones held by inactive users.
+  aiLicenseAssignments: `SELECT AssigneeId, PermissionSetLicenseId FROM PermissionSetLicenseAssign WHERE Assignee.IsActive = true AND (${AI_LICENSE_TERMS.map((t) => `PermissionSetLicense.MasterLabel LIKE '%${t}%'`).join(" OR ")})`,
+  agents: "SELECT Id, MasterLabel, Type FROM BotDefinition",
+  activeAgentVersions: "SELECT BotDefinitionId FROM BotVersion WHERE Status = 'Active'",
   sandboxes: "SELECT SandboxName, LicenseType, Description FROM SandboxInfo",
   // Latest completed copy per sandbox, i.e. when it was last created or refreshed.
   sandboxRefreshes: "SELECT SandboxName, EndDate FROM SandboxProcess WHERE Status = 'Completed' ORDER BY EndDate DESC",
@@ -136,7 +141,7 @@ export async function collectSnapshot(client: SalesforceClient, now = new Date()
     }
   };
 
-  const [org, users, userLicenses, objectPermissions, assignments, tokens, packages, psLicenses, limits, sandboxes, writeActivity, installedPackages, frozen, globalDescribe, salesforceAccount, refreshes, serviceCloud, pageUsage, deactivations, storageDetail] =
+  const [org, users, userLicenses, objectPermissions, assignments, tokens, packages, psLicenses, limits, sandboxes, writeActivity, installedPackages, frozen, globalDescribe, salesforceAccount, refreshes, serviceCloud, pageUsage, deactivations, storageDetail, aiLicenseAssignments, agents] =
     await Promise.all([
       client.query<{ Id: string; Name: string; OrganizationType: string; IsSandbox: boolean }>(QUERIES.organization),
       client.query<UserRecord>(QUERIES.users),
@@ -210,6 +215,18 @@ export async function collectSnapshot(client: SalesforceClient, now = new Date()
       optional("Deactivated users", () => collectDeactivations(client), null),
       // Optional extra: without it the storage clean-up checks are skipped, so no warning.
       collectStorageDetail(client, now).catch((e) => {
+        if (e instanceof SalesforceAuthError) throw e;
+        return null;
+      }),
+      // Optional extras: orgs without Agentforce or Einstein may not have these objects; the AI checks are then skipped.
+      client
+        .query<{ AssigneeId: string; PermissionSetLicenseId: string }>(QUERIES.aiLicenseAssignments)
+        .then((rows) => rows.map((r) => ({ assigneeId: r.AssigneeId, licenseId: r.PermissionSetLicenseId })))
+        .catch((e) => {
+          if (e instanceof SalesforceAuthError) throw e;
+          return null;
+        }),
+      collectAgents(client).catch((e) => {
         if (e instanceof SalesforceAuthError) throw e;
         return null;
       }),
@@ -294,8 +311,20 @@ export async function collectSnapshot(client: SalesforceClient, now = new Date()
     pageUsage,
     deactivations,
     storageDetail,
+    aiLicenseAssignments,
+    agents,
     warnings,
   };
+}
+
+/** Agentforce agents and bots, each marked active when any of its versions is. */
+async function collectAgents(client: SalesforceClient): Promise<NonNullable<OrgSnapshot["agents"]>> {
+  const [bots, active] = await Promise.all([
+    client.query<{ Id: string; MasterLabel: string; Type: string | null }>(QUERIES.agents),
+    client.query<{ BotDefinitionId: string }>(QUERIES.activeAgentVersions),
+  ]);
+  const live = new Set(active.map((v) => v.BotDefinitionId));
+  return bots.map((b) => ({ name: b.MasterLabel, type: b.Type, active: live.has(b.Id) }));
 }
 
 /** `now` minus whole years, as a SOQL datetime (`2023-11-13T00:00:00Z`) or date (`2023-11-13`). */

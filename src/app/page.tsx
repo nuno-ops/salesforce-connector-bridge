@@ -13,7 +13,7 @@ const CHECKS = [
   ["01", "Unused seats", "Paid seats held by people who haven't logged in for 30 days, frozen users and licenses nobody holds."],
   ["02", "Cheaper licenses", "Users who only need a Platform license, and integrations that can run on the free Integration license."],
   ["03", "Your renewal", "Seats to drop before your notice date and how much your bill rose last year, from your own invoices."],
-  ["04", "Unused apps", "Installed and connected apps nobody used in 90 days, or that do the same job, priced at what you pay."],
+  ["04", "Unused apps", "Installed and connected apps nobody used in 90 days, or that do the same job, and Agentforce or Einstein licenses with nobody or no agent to use them."],
   ["05", "The right edition", "Whether you need Unlimited, and Service Cloud licenses on people who never touch a case."],
   ["06", "Sandboxes + storage", "Paid sandboxes nobody has refreshed in a year, storage you bought and don't need, and people paid for twice across your orgs."],
 ] as const;
