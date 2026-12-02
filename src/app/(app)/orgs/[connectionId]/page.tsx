@@ -55,6 +55,7 @@ const CATEGORY_LABEL: Record<Category, string> = {
   duplicate_users: "Duplicate accounts",
   cross_org_users: "Paid in two orgs",
   service_cloud_users: "Service Cloud licenses",
+  ai_licenses: "AI and Agentforce licenses",
   edition: "Edition",
 };
 

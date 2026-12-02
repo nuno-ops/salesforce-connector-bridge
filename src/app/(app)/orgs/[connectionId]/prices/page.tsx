@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { appExchangeSearchUrl } from "@/lib/apps/appexchange";
 import { reviewApps } from "@/lib/apps/review";
 import { requireConnection } from "@/lib/auth";
+import { AGENTFORCE_ADD_ON_LIST_PRICE, aiLicensesToPrice } from "@/lib/savings/ai-licenses";
 import { AWS_MARKETPLACE_CAP, summarizeContract } from "@/lib/savings/contract";
 import { defaultPriceBook } from "@/lib/savings/prices";
 import { getPriceBook, latestScan } from "@/lib/scan";
@@ -116,6 +117,22 @@ export default async function PricesPage({ params }: PageProps<"/orgs/[connectio
     });
   }
 
+  // Salesforce AI licenses that could be paid per user. Many come free with the contract, so nothing is priced until the customer says so.
+  const aiPrices = prices.apps?.aiLicenses ?? {};
+  const aiRows: AppPriceRow[] = scan?.snapshot
+    ? aiLicensesToPrice(scan.snapshot, aiPrices).map((l) => ({
+        field: `ai:${l.name}`,
+        name: l.name,
+        detail: `${formatNumber(l.used)} of ${formatNumber(l.total)} assigned. Leave blank if it came free with your contract.`,
+        unit: "per user / mo",
+        value: aiPrices[l.name] ?? null,
+        hint:
+          /agentforce/i.test(l.name) && currency === "USD"
+            ? `Agentforce add-ons list at $${AGENTFORCE_ADD_ON_LIST_PRICE} per user a month; enter what your order form says`
+            : undefined,
+      }))
+    : [];
+
   // Optional AWS numbers for the "pay through AWS" option on the contract card, which needs the Salesforce bill.
   const contract = summarizeContract(scan?.snapshot?.salesforceAccount, scan?.startedAt);
   const awsRows: AppPriceRow[] = [];
@@ -178,7 +195,7 @@ export default async function PricesPage({ params }: PageProps<"/orgs/[connectio
           </Button>
         </form>
       )}
-      {(packageRows.length > 0 || connectedRows.length > 0 || addOnRows.length > 0 || awsRows.length > 0) && (
+      {(packageRows.length > 0 || connectedRows.length > 0 || addOnRows.length > 0 || aiRows.length > 0 || awsRows.length > 0) && (
         <Card id="apps">
           <CardHeader>
             <CardTitle>App and add-on prices</CardTitle>
@@ -194,6 +211,7 @@ export default async function PricesPage({ params }: PageProps<"/orgs/[connectio
               symbol={symbol}
               groups={[
                 { title: "Salesforce add-ons", rows: addOnRows },
+                { title: "Salesforce AI licenses (Agentforce, Einstein, Data Cloud)", rows: aiRows },
                 { title: "Installed apps", rows: packageRows },
                 { title: "Connected apps", rows: connectedRows },
                 { title: "AWS commitment (optional)", rows: awsRows },

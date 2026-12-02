@@ -2,10 +2,11 @@ import type { OrgSnapshot, SnapshotUser } from "@/lib/salesforce/types";
 import { LIST_PRICES, type ListPrice } from "@/lib/apps/list-prices";
 import { isIntegrationApp, isPersonalApp, reviewApps, type AppReviewItem } from "@/lib/apps/review";
 import { formatDate } from "@/lib/utils";
+import { aiLicenseChecks } from "./ai-licenses";
 import { summarizeContract } from "./contract";
 import { editionKey, effectivePriceBook, ENTERPRISE_SHARE_OF_UNLIMITED, priceForLicense, type PriceBook } from "./prices";
 
-export const ENGINE_VERSION = 9;
+export const ENGINE_VERSION = 10;
 
 export type Category =
   | "inactive_users"
@@ -22,6 +23,7 @@ export type Category =
   | "duplicate_users"
   | "cross_org_users"
   | "service_cloud_users"
+  | "ai_licenses"
   | "edition";
 
 export type Confidence = "high" | "medium" | "low";
@@ -1033,6 +1035,12 @@ export function computeSavings(
     }
   }
 
+  // 8c. AI licences (Agentforce, Einstein, Data Cloud): only the ones the customer says they pay for.
+  const leaverIds = new Set([...frozen, ...inactive].map((u) => u.id));
+  for (const r of aiLicenseChecks(snapshot, prices, { leaverIds, noticeHint })) {
+    recommendations.push({ ...r, category: "ai_licenses", advisory: !!r.needsPrice });
+  }
+
   // 9. Storage.
   let storage: SavingsResult["storage"] = null;
   if (snapshot.storage) {
@@ -1078,6 +1086,7 @@ export function computeSavings(
     duplicate_users: 0,
     cross_org_users: 0,
     service_cloud_users: 0,
+    ai_licenses: 0,
     edition: 0,
   } satisfies Record<Category, number>;
   for (const r of recommendations) if (!r.advisory) byCategory[r.category] += r.annualSavings;

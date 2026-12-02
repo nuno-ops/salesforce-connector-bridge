@@ -57,6 +57,13 @@ export interface OrgSnapshot {
   deactivations?: SnapshotDeactivation[] | null;
   /** What fills data storage: counts of old and recent records. Missing on older snapshots; `null` when unreadable. */
   storageDetail?: SnapshotStorageDetail | null;
+  /**
+   * Who holds each AI licence (Agentforce, Einstein, Data Cloud permission set licences), active users only.
+   * Missing on older snapshots; `null` when unreadable.
+   */
+  aiLicenseAssignments?: { assigneeId: string; licenseId: string }[] | null;
+  /** Agentforce agents and bots, and whether any version is active. Missing on older snapshots; `null` when unreadable. */
+  agents?: { name: string; type: string | null; active: boolean }[] | null;
   /** Sales trends, only on snapshots taken before the report dropped its sales chart. */
   metrics?: {
     leadsByMonth: { month: string; count: number }[];
