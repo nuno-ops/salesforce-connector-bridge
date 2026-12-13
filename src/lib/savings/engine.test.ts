@@ -1448,3 +1448,74 @@ describe("storage checks", () => {
     expect(computeSavings(snap, withStoragePrice(250), { now: NOW }).annualSavings).toBe(0);
   });
 });
+
+describe("AI licenses", () => {
+  const seats = [{ id: "UL1", name: "Salesforce", total: 64, used: 46 }];
+  const withAi = (aiLicenses: Record<string, number>): PriceBook => ({ ...prices, apps: { packages: {}, connectedApps: {}, aiLicenses } });
+  const agentforce = { id: "PSL_AF", name: "Agentforce for Sales", total: 20, used: 12 };
+  const find = (r: ReturnType<typeof computeSavings>, id: string) => r.recommendations.find((x) => x.id === id);
+
+  it("never prices bundled AI licenses, even when they look unused", () => {
+    const snap = snapshot({
+      userLicenses: seats,
+      permissionSetLicenses: [
+        { id: "P1", name: "Agentforce Coworker", total: 100_000, used: 0 },
+        { id: "P2", name: "Agentforce Sales Coach", total: 200, used: 0 },
+        { id: "P3", name: "Agent platform builder", total: 50, used: 0 },
+      ],
+      aiLicenseAssignments: [],
+      agents: [],
+    });
+    const result = computeSavings(snap, prices, { now: NOW });
+    expect(result.recommendations.filter((r) => r.category === "ai_licenses")).toEqual([]);
+  });
+
+  it("asks for a price before counting a paid-looking AI license", () => {
+    const snap = snapshot({ userLicenses: seats, permissionSetLicenses: [agentforce], aiLicenseAssignments: [], agents: [] });
+    const result = computeSavings(snap, prices, { now: NOW });
+    expect(result.byCategory.ai_licenses).toBe(0);
+    const { needsPrice } = reportRecommendations(result.recommendations);
+    expect(needsPrice.map((r) => r.id)).toContain("ai_licenses_price");
+  });
+
+  it("prices unassigned seats, leavers' licenses and Agentforce with no live agent once priced", () => {
+    const snap = snapshot({
+      users: [user("active"), user("gone", { lastLoginDate: daysAgo(120) })],
+      userLicenses: seats,
+      permissionSetLicenses: [agentforce],
+      aiLicenseAssignments: [
+        { assigneeId: "active", licenseId: "PSL_AF" },
+        { assigneeId: "gone", licenseId: "PSL_AF" },
+      ],
+      agents: [{ name: "Draft agent", type: "InternalCopilot", active: false }],
+    });
+    const result = computeSavings(snap, withAi({ "Agentforce for Sales": 125 }), { now: NOW });
+    expect(find(result, "ai_leavers")?.annualSavings).toBe(125 * 12);
+    expect(find(result, "ai_unassigned")?.annualSavings).toBe(8 * 125 * 12);
+    // 12 assigned, minus the leaver already counted.
+    expect(find(result, "ai_no_agent")?.annualSavings).toBe(11 * 125 * 12);
+    expect(find(result, "ai_no_agent")?.detail).toContain("1 built, none active");
+    expect(result.byCategory.ai_licenses).toBe((1 + 8 + 11) * 125 * 12);
+  });
+
+  it("doesn't flag Agentforce seats when an agent is live or agents weren't readable", () => {
+    const base = { userLicenses: seats, permissionSetLicenses: [{ ...agentforce, total: 12 }], aiLicenseAssignments: [] };
+    const live = computeSavings(snapshot({ ...base, agents: [{ name: "Sales agent", type: "InternalCopilot", active: true }] }), withAi({ "Agentforce for Sales": 125 }), { now: NOW });
+    expect(find(live, "ai_no_agent")).toBeUndefined();
+    const unknown = computeSavings(snapshot({ ...base, agents: null }), withAi({ "Agentforce for Sales": 125 }), { now: NOW });
+    expect(find(unknown, "ai_no_agent")).toBeUndefined();
+  });
+
+  it("counts a priced bundle's leavers but not its spare copies", () => {
+    const snap = snapshot({
+      users: [user("gone", { lastLoginDate: daysAgo(120) })],
+      userLicenses: seats,
+      permissionSetLicenses: [{ id: "P1", name: "Einstein Conversation Insights", total: 2000, used: 1 }],
+      aiLicenseAssignments: [{ assigneeId: "gone", licenseId: "P1" }],
+      agents: [],
+    });
+    const result = computeSavings(snap, withAi({ "Einstein Conversation Insights": 50 }), { now: NOW });
+    expect(find(result, "ai_leavers")?.annualSavings).toBe(50 * 12);
+    expect(find(result, "ai_unassigned")).toBeUndefined();
+  });
+});

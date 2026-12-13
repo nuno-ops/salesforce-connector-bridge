@@ -24,6 +24,8 @@ export interface AppPrices {
   packages: Record<string, number>;
   /** Connected app by name: what the subscription costs per month in total. */
   connectedApps: Record<string, number>;
+  /** Salesforce AI licences (Agentforce, Einstein, Data Cloud) by permission set licence label: price per user per month. */
+  aiLicenses?: Record<string, number>;
   /** Salesforce add-ons Salesforce doesn't publish a reliable price for. Missing = not entered. */
   addOns?: AddOnPrices;
 }

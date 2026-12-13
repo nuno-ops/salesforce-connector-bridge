@@ -27,6 +27,8 @@ import { nonprofitSaving, POWER_OF_US_LICENSES, PREMIER_SHARE_OF_LICENSES, premi
 import { buildOptions, estimateCandidates, quoteUrl } from "@/lib/savings/build-options";
 import { requestedEstimates } from "@/lib/build-estimate";
 import { EstimateButton } from "@/components/report/estimate-button";
+import { OwnCrmCard } from "@/components/report/own-crm-card";
+import { ownCrmEstimate } from "@/lib/savings/own-crm";
 import { cloudOptions, renewalSeats, resellerQuoteApps, type CloudOption } from "@/lib/savings/cloud-options";
 import { AWS_MARKETPLACE_CAP, NOTICE_DAYS, summarizeContract, type ContractSummary } from "@/lib/savings/contract";
 import { contractStrategies, type Strategy } from "@/lib/savings/strategies";
@@ -55,6 +57,7 @@ const CATEGORY_LABEL: Record<Category, string> = {
   duplicate_users: "Duplicate accounts",
   cross_org_users: "Paid in two orgs",
   service_cloud_users: "Service Cloud licenses",
+  ai_licenses: "AI and Agentforce licenses",
   edition: "Edition",
 };
 
@@ -159,6 +162,7 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
   const requested = estimates.length > 0 ? await requestedEstimates(connection.id) : new Set<string>();
   const appReview = reviewApps(snapshot);
   const contract = summarizeContract(snapshot.salesforceAccount, scan.startedAt);
+  const ownCrm = ownCrmEstimate(snapshot, result, contract);
   // Saved marketplace lookups for this org's apps; none until the lookup table exists or keys are set.
   const lookups: LookupResults = contract ? await loadLookups(lookupNames(result)).catch(() => new Map()) : new Map();
   // Results from before engine v3 have no app prices; fall back to the unpriced review.
@@ -205,6 +209,7 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
       `${formatNumber(flaggedConnected.length + idleApps.length)} ${flaggedConnected.length + idleApps.length === 1 ? "app" : "apps"} to cancel or consolidate`,
     strategies.length > 0 && `${strategies.length} renewal buying ${strategies.length === 1 ? "option" : "options"}`,
     result.edition && result.edition.annualSavings > 0 && "Edition fit check",
+    ownCrm && "What building your own CRM would cost over 5 years",
     builds.length > 0 && `${formatNumber(builds.length)} paid ${builds.length === 1 ? "app" : "apps"} you could replace with a small build`,
     "CSV export and printable report",
   ].filter((x): x is string => Boolean(x));
@@ -341,6 +346,8 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
           locked={lockedItems}
         />
       )}
+
+      {!unlocked && ownCrm && <OwnCrmCard estimate={ownCrm} money={money} unlocked={false} calendly={calendlyUrl()} />}
 
       {!unlocked && sampleTabs.length > 0 && (
         <Card>
@@ -557,6 +564,8 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
               </CardContent>
             </Card>
           )}
+
+          {ownCrm && <OwnCrmCard estimate={ownCrm} money={money} unlocked calendly={calendlyUrl()} />}
 
           {(builds.length > 0 || estimates.length > 0) && (
             <Card id="build">

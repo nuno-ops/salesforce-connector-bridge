@@ -1,6 +1,8 @@
+import { AI_LICENSE_TERMS } from "@/lib/savings/ai-licenses";
 import { SF_API_VERSION, SalesforceAuthError, type SalesforceClient } from "./client";
 import type {
   OrgSnapshot,
+  SnapshotBuildInventory,
   SnapshotDeactivation,
   SnapshotInstalledPackage,
   SnapshotPageUsage,
@@ -64,6 +66,18 @@ export const QUERIES = {
   userLicenses: "SELECT Id, Name, TotalLicenses, UsedLicenses FROM UserLicense",
   packageLicenses: "SELECT Id, NamespacePrefix, Status, AllowedLicenses, UsedLicenses FROM PackageLicense",
   permissionSetLicenses: "SELECT Id, MasterLabel, TotalLicenses, UsedLicenses FROM PermissionSetLicense",
+  // Only AI licences (Agentforce, Einstein, Data Cloud): who holds them, to price ones held by inactive users.
+  aiLicenseAssignments: `SELECT AssigneeId, PermissionSetLicenseId FROM PermissionSetLicenseAssign WHERE Assignee.IsActive = true AND (${AI_LICENSE_TERMS.map((t) => `PermissionSetLicense.MasterLabel LIKE '%${t}%'`).join(" OR ")})`,
+  agents: "SELECT Id, MasterLabel, Type FROM BotDefinition",
+  activeAgentVersions: "SELECT BotDefinitionId FROM BotVersion WHERE Status = 'Active'",
+  // How much the org has built, as counts only: never the code or the flows themselves.
+  apexClasses: "SELECT COUNT(Id) n, SUM(LengthWithoutComments) len FROM ApexClass WHERE NamespacePrefix = null",
+  triggers: "SELECT COUNT(Id) n FROM ApexTrigger WHERE NamespacePrefix = null AND Status = 'Active'",
+  flows: "SELECT ProcessType FROM FlowDefinitionView WHERE IsActive = true AND NamespacePrefix = null",
+  reportsUsed: "SELECT COUNT(Id) n FROM Report WHERE LastRunDate = LAST_N_DAYS:90",
+  sites: "SELECT COUNT(Id) n FROM Network",
+  visualforcePages: "SELECT COUNT(Id) n FROM ApexPage WHERE NamespacePrefix = null",
+  lightningComponents: "SELECT COUNT(Id) n FROM LightningComponentBundle WHERE NamespacePrefix = null",
   sandboxes: "SELECT SandboxName, LicenseType, Description FROM SandboxInfo",
   // Latest completed copy per sandbox, i.e. when it was last created or refreshed.
   sandboxRefreshes: "SELECT SandboxName, EndDate FROM SandboxProcess WHERE Status = 'Completed' ORDER BY EndDate DESC",
@@ -136,7 +150,7 @@ export async function collectSnapshot(client: SalesforceClient, now = new Date()
     }
   };
 
-  const [org, users, userLicenses, objectPermissions, assignments, tokens, packages, psLicenses, limits, sandboxes, writeActivity, installedPackages, frozen, globalDescribe, salesforceAccount, refreshes, serviceCloud, pageUsage, deactivations, storageDetail] =
+  const [org, users, userLicenses, objectPermissions, assignments, tokens, packages, psLicenses, limits, sandboxes, writeActivity, installedPackages, frozen, globalDescribe, salesforceAccount, refreshes, serviceCloud, pageUsage, deactivations, storageDetail, aiLicenseAssignments, agents, buildInventory] =
     await Promise.all([
       client.query<{ Id: string; Name: string; OrganizationType: string; IsSandbox: boolean }>(QUERIES.organization),
       client.query<UserRecord>(QUERIES.users),
@@ -213,6 +227,20 @@ export async function collectSnapshot(client: SalesforceClient, now = new Date()
         if (e instanceof SalesforceAuthError) throw e;
         return null;
       }),
+      // Optional extras: orgs without Agentforce or Einstein may not have these objects; the AI checks are then skipped.
+      client
+        .query<{ AssigneeId: string; PermissionSetLicenseId: string }>(QUERIES.aiLicenseAssignments)
+        .then((rows) => rows.map((r) => ({ assigneeId: r.AssigneeId, licenseId: r.PermissionSetLicenseId })))
+        .catch((e) => {
+          if (e instanceof SalesforceAuthError) throw e;
+          return null;
+        }),
+      collectAgents(client).catch((e) => {
+        if (e instanceof SalesforceAuthError) throw e;
+        return null;
+      }),
+      // Optional extra: without it the "build your own CRM" card is skipped, so no warning.
+      collectBuildInventory(client),
     ]);
 
   const organization = org[0];
@@ -294,8 +322,21 @@ export async function collectSnapshot(client: SalesforceClient, now = new Date()
     pageUsage,
     deactivations,
     storageDetail,
+    aiLicenseAssignments,
+    agents,
+    buildInventory,
     warnings,
   };
+}
+
+/** Agentforce agents and bots, each marked active when any of its versions is. */
+async function collectAgents(client: SalesforceClient): Promise<NonNullable<OrgSnapshot["agents"]>> {
+  const [bots, active] = await Promise.all([
+    client.query<{ Id: string; MasterLabel: string; Type: string | null }>(QUERIES.agents),
+    client.query<{ BotDefinitionId: string }>(QUERIES.activeAgentVersions),
+  ]);
+  const live = new Set(active.map((v) => v.BotDefinitionId));
+  return bots.map((b) => ({ name: b.MasterLabel, type: b.Type, active: live.has(b.Id) }));
 }
 
 /** `now` minus whole years, as a SOQL datetime (`2023-11-13T00:00:00Z`) or date (`2023-11-13`). */
@@ -541,4 +582,43 @@ async function collectInstalledPackages(client: SalesforceClient): Promise<Snaps
 /** `Invoice__c` counts; `ns__Invoice__c` (a package's), `Setting__mdt` and `Change__e` don't. */
 export function isOwnCustomObject(name: string): boolean {
   return /^[A-Za-z][A-Za-z0-9_]*__c$/.test(name) && name.split("__").length === 2;
+}
+
+/** Flow process types that are Omni-Channel routing, screen flows, or anything else that runs on its own. */
+const SCREEN_FLOW_TYPES = new Set(["Flow", "Survey"]);
+
+/** Counts of what the org has built. Each part that fails counts as 0; `null` only when nothing was readable. */
+async function collectBuildInventory(client: SalesforceClient): Promise<SnapshotBuildInventory | null> {
+  const swallow = <T,>(p: Promise<T>): Promise<T | null> =>
+    p.catch((e) => {
+      if (e instanceof SalesforceAuthError) throw e;
+      return null;
+    });
+  const count = async (soql: string, tooling = false) => {
+    const [row] = await client.query<{ n: number }>(soql, tooling ? { tooling: true } : undefined);
+    return row?.n ?? 0;
+  };
+  const [apex, triggers, flows, reports, sites, pages, components] = await Promise.all([
+    swallow(client.query<{ n: number; len: number | null }>(QUERIES.apexClasses)),
+    swallow(count(QUERIES.triggers)),
+    swallow(client.query<{ ProcessType: string }>(QUERIES.flows)),
+    swallow(count(QUERIES.reportsUsed)),
+    swallow(count(QUERIES.sites)),
+    swallow(count(QUERIES.visualforcePages)),
+    swallow(count(QUERIES.lightningComponents, true)),
+  ]);
+  if ([apex, triggers, flows, reports, sites, pages, components].every((x) => x === null)) return null;
+  const types = flows ?? [];
+  return {
+    apexClasses: apex?.[0]?.n ?? 0,
+    apexChars: apex?.[0]?.len ?? 0,
+    triggers: triggers ?? 0,
+    screenFlows: types.filter((f) => SCREEN_FLOW_TYPES.has(f.ProcessType)).length,
+    otherFlows: types.filter((f) => !SCREEN_FLOW_TYPES.has(f.ProcessType) && f.ProcessType !== "RoutingFlow").length,
+    routingFlows: types.filter((f) => f.ProcessType === "RoutingFlow").length,
+    reportsUsed: reports ?? 0,
+    sites: sites ?? 0,
+    visualforcePages: pages,
+    lightningComponents: components,
+  };
 }

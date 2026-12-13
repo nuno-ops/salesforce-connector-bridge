@@ -4,13 +4,15 @@ import { PrintButton } from "@/components/report/print-button";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireConnection } from "@/lib/auth";
 import { orgUnlocked } from "@/lib/billing/server";
-import { env } from "@/lib/env";
+import { calendlyUrl, env } from "@/lib/env";
 import { loadLookups } from "@/lib/apps/aws-marketplace";
 import { CLOUD_LABEL, type LookupResults } from "@/lib/apps/marketplaces";
 import { nonprofitSaving, POWER_OF_US_LICENSES, premierSaving } from "@/lib/savings/answers";
 import { cloudOptions, renewalSeats, resellerQuoteApps, type CloudOption } from "@/lib/savings/cloud-options";
 import { summarizeContract } from "@/lib/savings/contract";
 import { reportRecommendations, type FlaggedUser } from "@/lib/savings/engine";
+import { OwnCrmCard } from "@/components/report/own-crm-card";
+import { ownCrmEstimate } from "@/lib/savings/own-crm";
 import { latestScan, lookupNames } from "@/lib/scan";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
@@ -29,6 +31,7 @@ export default async function PrintPage({ params }: PageProps<"/orgs/[connection
   const rise = contract?.priceChange && contract.priceChange.rate >= 0.01 ? contract.priceChange : null;
   const spend = contract?.annualSpend && contract.annualSpend.currency === currency ? contract.annualSpend : null;
   const answers = workspace.answers;
+  const ownCrm = scan.snapshot ? ownCrmEstimate(scan.snapshot, r, contract) : null;
   const lookups: LookupResults = contract ? await loadLookups(lookupNames(r)).catch(() => new Map()) : new Map();
   const clouds = cloudOptions(r, answers, spend?.amount ?? null, lookups);
   const awsSaving = clouds.aws?.saving ?? null;
@@ -187,6 +190,12 @@ export default async function PrintPage({ params }: PageProps<"/orgs/[connection
       <UserSection title="View-only users" users={r.users.viewOnly ?? []} currency={currency} />
       <UserSection title="Paid in two orgs" users={r.users.crossOrg ?? []} currency={currency} />
       <UserSection title="Unused Service Cloud licenses" users={(r.users.serviceCloud ?? []).filter((u) => u.annualSavings > 0)} currency={currency} />
+
+      {ownCrm && (
+        <section className="break-inside-avoid-page">
+          <OwnCrmCard estimate={ownCrm} money={money} unlocked calendly={calendlyUrl()} />
+        </section>
+      )}
 
       <footer className="break-inside-avoid-page border-t border-border pt-4 text-sm">
         <p className="font-medium">Want help acting on this report?</p>
