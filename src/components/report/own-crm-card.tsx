@@ -30,7 +30,7 @@ export function OwnCrmCard({
 }) {
   const e = estimate;
   return (
-    <Card id="own-crm">
+    <Card id="own-crm" className="scroll-mt-6">
       <CardHeader>
         <CardTitle>{OWN_CRM_TITLE}</CardTitle>
         <CardDescription>
