@@ -28,8 +28,8 @@ import { buildOptions, estimateCandidates, quoteUrl } from "@/lib/savings/build-
 import { requestedEstimates } from "@/lib/build-estimate";
 import { EstimateButton } from "@/components/report/estimate-button";
 import { isReconnectError, reconnectHref } from "@/lib/salesforce/reconnect";
-import { OwnCrmCard } from "@/components/report/own-crm-card";
-import { ownCrmEstimate } from "@/lib/savings/own-crm";
+import { OWN_CRM_TITLE, OwnCrmCard } from "@/components/report/own-crm-card";
+import { ownCrmEstimate, ownCrmHeadline } from "@/lib/savings/own-crm";
 import { cloudOptions, renewalSeats, resellerQuoteApps, type CloudOption } from "@/lib/savings/cloud-options";
 import { AWS_MARKETPLACE_CAP, NOTICE_DAYS, summarizeContract, type ContractSummary } from "@/lib/savings/contract";
 import { contractStrategies, type Strategy } from "@/lib/savings/strategies";
@@ -255,6 +255,19 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
             <AlertTriangle className="size-4" /> The latest rescan failed ({failed.error}). Showing the previous results.
           </p>
         )
+      )}
+
+      {ownCrm && (
+        <a
+          href="#own-crm"
+          className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border border-border bg-card px-4 py-3 text-sm hover:border-cobalt print:hidden"
+        >
+          <span>
+            <span className="font-semibold">{OWN_CRM_TITLE}</span>{" "}
+            <span className="text-muted-foreground">{ownCrmHeadline(ownCrm, money)}.</span>
+          </span>
+          <span className="font-medium text-cobalt group-hover:underline">See the comparison ↓</span>
+        </a>
       )}
 
       <div className="grid gap-4 md:grid-cols-3">
