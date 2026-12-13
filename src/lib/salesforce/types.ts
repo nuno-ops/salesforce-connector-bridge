@@ -64,6 +64,11 @@ export interface OrgSnapshot {
   aiLicenseAssignments?: { assigneeId: string; licenseId: string }[] | null;
   /** Agentforce agents and bots, and whether any version is active. Missing on older snapshots; `null` when unreadable. */
   agents?: { name: string; type: string | null; active: boolean }[] | null;
+  /**
+   * How much the org has built: own code, automations, reports in use and sites. Sizes a custom rebuild.
+   * Missing on older snapshots; `null` when nothing was readable. Parts that weren't readable are 0 or `null`.
+   */
+  buildInventory?: SnapshotBuildInventory | null;
   /** Sales trends, only on snapshots taken before the report dropped its sales chart. */
   metrics?: {
     leadsByMonth: { month: string; count: number }[];
@@ -235,4 +240,24 @@ export interface SnapshotDeactivation {
   deactivatedAt: string;
   lastLoginDate: string | null;
   licenseName: string | null;
+}
+
+export interface SnapshotBuildInventory {
+  /** Own Apex classes (no namespace) and their size in characters, comments left out. */
+  apexClasses: number;
+  apexChars: number;
+  /** Own active triggers. */
+  triggers: number;
+  /** Own active flows by kind. */
+  screenFlows: number;
+  otherFlows: number;
+  /** Omni-Channel routing flows. */
+  routingFlows: number;
+  /** Reports someone ran in the last 90 days. */
+  reportsUsed: number;
+  /** Experience Cloud sites (portals). */
+  sites: number;
+  /** Own Visualforce pages and Lightning components, from the Tooling API; `null` when unreadable. */
+  visualforcePages: number | null;
+  lightningComponents: number | null;
 }

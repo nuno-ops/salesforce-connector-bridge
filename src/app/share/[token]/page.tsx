@@ -11,6 +11,8 @@ import { getMarks } from "@/lib/marks";
 import { summarizeContract } from "@/lib/savings/contract";
 import { reportRecommendations } from "@/lib/savings/engine";
 import { savedSoFar } from "@/lib/savings/marks";
+import { OwnCrmCard } from "@/components/report/own-crm-card";
+import { ownCrmEstimate } from "@/lib/savings/own-crm";
 import { latestScan } from "@/lib/scan";
 import { findShare } from "@/lib/shares";
 import { looksLikeToken } from "@/lib/tokens";
@@ -48,6 +50,7 @@ export default async function SharedReportPage({ params }: PageProps<"/share/[to
   const marked = new Map(marks.map((m) => [m.recommendationId, m.status]));
   const saved = savedSoFar(marks, currency);
   const contract = summarizeContract(scan.snapshot?.salesforceAccount, scan.startedAt);
+  const ownCrm = scan.snapshot ? ownCrmEstimate(scan.snapshot, result, contract) : null;
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-5 py-10">
@@ -100,6 +103,8 @@ export default async function SharedReportPage({ params }: PageProps<"/share/[to
           ))}
         </CardContent>
       </Card>
+
+      {ownCrm && <OwnCrmCard estimate={ownCrm} money={money} unlocked={unlocked} calendly={calendlyUrl()} />}
 
       <Card>
         <CardHeader>

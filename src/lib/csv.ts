@@ -1,4 +1,5 @@
 import { reportRecommendations, type FlaggedUser, type SavingsResult } from "@/lib/savings/engine";
+import { YEARS, type OwnCrmEstimate } from "@/lib/savings/own-crm";
 
 function cell(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -13,7 +14,7 @@ export function toCsv(rows: unknown[][]): string {
 }
 
 /** One row per flagged user, plus one per other priced recommendation or one a price would unlock. */
-export function savingsCsv(result: SavingsResult, instanceUrl: string): string {
+export function savingsCsv(result: SavingsResult, instanceUrl: string, ownCrm: OwnCrmEstimate | null = null): string {
   const header = ["Category", "User", "Username", "Email", "Profile", "License", "Last login", "Reason", "Confidence", `Annual savings (${result.prices.currency ?? "USD"})`, "Link"];
   const userRows = (category: string, users: FlaggedUser[]) =>
     users.map((u) => [
@@ -54,5 +55,9 @@ export function savingsCsv(result: SavingsResult, instanceUrl: string): string {
     ...userRows("Paid in two orgs", result.users.crossOrg ?? []),
     ...userRows("Unused Service Cloud license", (result.users.serviceCloud ?? []).filter((u) => u.annualSavings > 0)),
     ...other,
+    // Outside the total: the average yearly difference over five years, low and high.
+    ...(ownCrm
+      ? [["own_crm", "", "", "", "", "", "", `Build your own CRM instead: ${ownCrm.annual.low} to ${ownCrm.annual.high} a year over ${YEARS} years (negative costs more; not in the total)`, "low", ownCrm.annual.low, ""]]
+      : []),
   ]);
 }
