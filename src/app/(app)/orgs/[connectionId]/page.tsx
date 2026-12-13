@@ -91,7 +91,10 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
   const running = lastAttempt?.status === "running";
   // Salesforce ended our session: the next step is signing in again, not another scan.
   const reconnect = reconnectHref(connection.loginHost);
-  const signedOut = connection.status !== "active" || isReconnectError(failed?.error);
+  // A scan that failed on the session marks the connection expired, and signing in again makes it active, so the
+  // connection's status is the source of truth: an old failed scan mustn't keep asking to reconnect.
+  const signedOut = connection.status !== "active";
+  const justReconnected = Boolean(connected) && !signedOut && isReconnectError(failed?.error);
   const reconnectButton = (
     <Button asChild>
       <Link href={reconnect} prefetch={false}>
@@ -113,7 +116,7 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
           {scan && ` · scanned ${formatDate(scan.startedAt)}`}
         </p>
       </div>
-      {scan && (signedOut ? reconnectButton : <ScanButton connectionId={connection.id} running={running} reconnect={reconnect} />)}
+      {scan && (signedOut ? reconnectButton : <ScanButton connectionId={connection.id} auto={justReconnected} running={running} reconnect={reconnect} />)}
     </div>
   );
 
@@ -246,7 +249,8 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
         </div>
       ) : (
         failed &&
-        failed.startedAt > scan.startedAt && (
+        failed.startedAt > scan.startedAt &&
+        !isReconnectError(failed.error) && (
           <p className="flex items-center gap-2 rounded-md bg-warning-bg p-3 text-sm text-warning">
             <AlertTriangle className="size-4" /> The latest rescan failed ({failed.error}). Showing the previous results.
           </p>
