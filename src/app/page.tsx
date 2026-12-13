@@ -184,6 +184,9 @@ export default async function Home() {
               <span>Encrypted tokens</span>
               <span>Disconnect any time</span>
             </p>
+            <a className="own-crm-pill" href="#own-crm">
+              <span>New</span> What if you built your own CRM? See how we compare it <b aria-hidden="true">↓</b>
+            </a>
           </div>
 
           <div className="report-wrap" aria-label="Illustrative savings report with sample data">
@@ -283,7 +286,7 @@ export default async function Home() {
                 </article>
               ))}
             </div>
-            <Link className="own-crm-strip" href={start}>
+            <Link className="own-crm-strip" id="own-crm" href={start}>
               <span className="check-n">+</span>
               <div>
                 <h3>What if you built your own CRM?</h3>
