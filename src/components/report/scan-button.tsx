@@ -1,9 +1,11 @@
 "use client";
 
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, LogIn, RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { isReconnectError } from "@/lib/salesforce/reconnect";
 import { runScanAction, scanStatusAction, type ScanState } from "@/app/(app)/orgs/[connectionId]/actions";
 
 const POLL_MS = 3000;
@@ -18,8 +20,11 @@ export function ScanButton({
   auto = false,
   running = false,
   label = "Rescan",
+  reconnect,
 }: {
   connectionId: string;
+  /** Where to sign in to Salesforce again when the session has expired. */
+  reconnect?: string;
   auto?: boolean;
   running?: boolean;
   label?: string;
@@ -66,7 +71,18 @@ export function ScanButton({
         {busy ? "Scanning your org…" : label}
       </Button>
       {waiting && <p className="max-w-sm text-xs text-muted-foreground">Big orgs can take a few minutes. You can leave this page and come back.</p>}
-      {error && <p className="max-w-sm text-sm text-danger">{error}</p>}
+      {error && isReconnectError(error) && reconnect ? (
+        <div className="flex max-w-sm flex-col items-start gap-2">
+          <p className="text-sm text-danger">Salesforce signed us out of this org. Sign in again to rescan; your results stay.</p>
+          <Button asChild>
+            <Link href={reconnect} prefetch={false}>
+              <LogIn /> Reconnect to Salesforce
+            </Link>
+          </Button>
+        </div>
+      ) : (
+        error && <p className="max-w-sm text-sm text-danger">{error}</p>
+      )}
     </div>
   );
 }

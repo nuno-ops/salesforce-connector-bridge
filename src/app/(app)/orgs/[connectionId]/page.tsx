@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, Lock, Printer, Settings2 } from "lucide-react";
+import { AlertTriangle, Download, Lock, LogIn, Printer, Settings2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ExpertCallCard } from "@/components/app/expert-call";
@@ -27,6 +27,7 @@ import { nonprofitSaving, POWER_OF_US_LICENSES, PREMIER_SHARE_OF_LICENSES, premi
 import { buildOptions, estimateCandidates, quoteUrl } from "@/lib/savings/build-options";
 import { requestedEstimates } from "@/lib/build-estimate";
 import { EstimateButton } from "@/components/report/estimate-button";
+import { isReconnectError, reconnectHref } from "@/lib/salesforce/reconnect";
 import { OwnCrmCard } from "@/components/report/own-crm-card";
 import { ownCrmEstimate } from "@/lib/savings/own-crm";
 import { cloudOptions, renewalSeats, resellerQuoteApps, type CloudOption } from "@/lib/savings/cloud-options";
@@ -88,6 +89,16 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
   const returnPath = `/orgs/${connection.id}`;
   const failed = lastAttempt?.status === "failed" ? lastAttempt : null;
   const running = lastAttempt?.status === "running";
+  // Salesforce ended our session: the next step is signing in again, not another scan.
+  const reconnect = reconnectHref(connection.loginHost);
+  const signedOut = connection.status !== "active" || isReconnectError(failed?.error);
+  const reconnectButton = (
+    <Button asChild>
+      <Link href={reconnect} prefetch={false}>
+        <LogIn /> Reconnect to Salesforce
+      </Link>
+    </Button>
+  );
 
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-4 border-b border-foreground pb-8">
@@ -102,11 +113,11 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
           {scan && ` · scanned ${formatDate(scan.startedAt)}`}
         </p>
       </div>
-      {scan && <ScanButton connectionId={connection.id} running={running} />}
+      {scan && (signedOut ? reconnectButton : <ScanButton connectionId={connection.id} running={running} reconnect={reconnect} />)}
     </div>
   );
 
-  if (connection.status !== "active") {
+  if (signedOut && !scan) {
     return (
       <div className="flex flex-col gap-6">
         {header}
@@ -115,11 +126,7 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
             <CardTitle>Reconnect this org</CardTitle>
             <CardDescription>Salesforce ended our session (the token was revoked or expired). Sign in again to keep scanning.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button asChild>
-              <Link href="/dashboard">Reconnect</Link>
-            </Button>
-          </CardContent>
+          <CardContent>{reconnectButton}</CardContent>
         </Card>
       </div>
     );
@@ -229,10 +236,21 @@ export default async function OrgPage({ params, searchParams }: PageProps<"/orgs
           </Link>
         </p>
       )}
-      {failed && failed.startedAt > scan.startedAt && (
-        <p className="flex items-center gap-2 rounded-md bg-warning-bg p-3 text-sm text-warning">
-          <AlertTriangle className="size-4" /> The latest rescan failed ({failed.error}). Showing the previous results.
-        </p>
+      {signedOut ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-warning-bg p-3 text-sm text-warning">
+          <p className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" /> Salesforce signed us out of this org, so we can&apos;t rescan it. Sign in again to
+            update these results; nothing here is lost.
+          </p>
+          {reconnectButton}
+        </div>
+      ) : (
+        failed &&
+        failed.startedAt > scan.startedAt && (
+          <p className="flex items-center gap-2 rounded-md bg-warning-bg p-3 text-sm text-warning">
+            <AlertTriangle className="size-4" /> The latest rescan failed ({failed.error}). Showing the previous results.
+          </p>
+        )
       )}
 
       <div className="grid gap-4 md:grid-cols-3">
